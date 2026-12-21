@@ -50,12 +50,12 @@ function readOptionValue(rawArgs, index, name) {
   return { value: next, consumed: 1 };
 }
 
-function readNumberOption(rawArgs, index, name) {
+function readNumberOption(rawArgs, index, name, minimum = 1) {
   const result = readOptionValue(rawArgs, index, name);
   const value = Number(result.value);
 
-  if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer`);
+  if (!result.value.trim() || !Number.isSafeInteger(value) || value < minimum) {
+    throw new Error(`${name} must be an integer >= ${minimum}`);
   }
 
   return { value: String(value), consumed: result.consumed };
@@ -136,7 +136,7 @@ function parseArgs(rawArgs) {
     }
 
     if (arg === '--retries' || arg.startsWith('--retries=')) {
-      const result = readNumberOption(rawArgs, index, '--retries');
+      const result = readNumberOption(rawArgs, index, '--retries', 0);
       options.env.RETRIES = result.value;
       options.playwrightArgs.push(`--retries=${result.value}`);
       index += result.consumed;
@@ -238,4 +238,8 @@ function run() {
   process.exit(result.status ?? 1);
 }
 
-run();
+if (require.main === module) {
+  run();
+}
+
+module.exports = { parseArgs };

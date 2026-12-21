@@ -9,7 +9,7 @@ Delivered in this scaffold:
 - environment config
 - TypeScript page objects
 - Playwright fixtures
-- API helper
+- API configuration (service helpers planned)
 - browser projects
 - artifact structure
 - portal-ready reporter events

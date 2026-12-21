@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
 
       - name: Install dependencies
@@ -48,13 +48,15 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install --with-deps
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Validate framework and runner
+        run: npm run check
 
       - name: Run Playwright tests
+        env:
+          TEST_FILTER: ${{ inputs.grep }}
         run: |
-          if [ -n "${{ inputs.grep }}" ]; then
-            npx playwright test --config playwright.config.ts --grep "${{ inputs.grep }}"
+          if [ -n "$TEST_FILTER" ]; then
+            npx playwright test --config playwright.config.ts --grep "$TEST_FILTER"
           else
             npx playwright test --config playwright.config.ts
           fi

@@ -1,45 +1,22 @@
-import fs from 'node:fs';
-import path from 'node:path';
+import { existsSync } from 'node:fs';
+import { loadEnvFile } from 'node:process';
 import type { TestEnvironment } from '../types/execution';
 
 type TraceMode = 'off' | 'on' | 'retain-on-failure' | 'on-first-retry';
 type VideoMode = 'off' | 'on' | 'retain-on-failure' | 'on-first-retry';
 type ScreenshotMode = 'off' | 'on' | 'only-on-failure';
 
-loadDotEnvFile();
-
-function loadDotEnvFile(): void {
-  const envFile = path.resolve(process.cwd(), '.env');
-
-  if (!fs.existsSync(envFile)) {
-    return;
-  }
-
-  const lines = fs.readFileSync(envFile, 'utf-8').split(/\r?\n/);
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-
-    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) {
-      continue;
-    }
-
-    const [key, ...valueParts] = trimmed.split('=');
-    const value = valueParts.join('=').replace(/^["']|["']$/g, '');
-
-    if (!process.env[key]) {
-      process.env[key] = value;
-    }
-  }
+if (existsSync('.env')) {
+  loadEnvFile('.env');
 }
 
 function readString(key: string, fallback: string): string {
   return process.env[key] || fallback;
 }
 
-function readNumber(key: string, fallback: number): number {
+function readNumber(key: string, fallback: number, minimum = 1): number {
   const value = Number(process.env[key]);
-  return Number.isFinite(value) && value > 0 ? value : fallback;
+  return process.env[key]?.trim() && Number.isSafeInteger(value) && value >= minimum ? value : fallback;
 }
 
 function readBoolean(key: string, fallback: boolean): boolean {
@@ -75,7 +52,7 @@ export const env = {
   execution: {
     headless: readBoolean('HEADLESS', true),
     workers: readNumber('WORKERS', 2),
-    retries: readNumber('RETRIES', 1),
+    retries: readNumber('RETRIES', 1, 0),
     executionId: readString('PORTAL_EXECUTION_ID', 'local-dev')
   },
   artifacts: {
@@ -91,7 +68,3 @@ export const env = {
     navigation: readNumber('NAVIGATION_TIMEOUT_MS', 30_000)
   }
 };
-
-export function hasRuntimeCredentials(): boolean {
-  return Boolean(env.credentials.username && env.credentials.password);
-}

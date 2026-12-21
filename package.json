@@ -19,6 +19,7 @@
     "test:api": "playwright test --config playwright.config.ts --grep @api",
     "test:headed": "playwright test --config playwright.config.ts --headed",
     "report": "playwright show-report artifacts/playwright-report",
+    "check": "npm run typecheck && node --test runner/run-tests.test.cjs",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [
