@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 import { env } from './src/config/env';
 
+const artifacts = process.env.TESTMATE_ARTIFACTS || 'artifacts';
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: env.timeouts.test,
@@ -11,11 +13,11 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: env.execution.retries,
   workers: env.execution.workers,
-  outputDir: 'artifacts/test-results',
+  outputDir: `${artifacts}/test-results`,
   reporter: [
     ['line'],
-    ['html', { outputFolder: 'artifacts/playwright-report', open: 'never' }],
-    ['json', { outputFile: 'artifacts/results/results.json' }],
+    ['html', { outputFolder: `${artifacts}/playwright-report`, open: 'never' }],
+    ['json', { outputFile: `${artifacts}/results/results.json` }],
     ['./src/reporters/portal-reporter.ts']
   ],
   use: {

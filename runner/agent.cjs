@@ -1,0 +1,150 @@
+const { spawn } = require('node:child_process');
+const { existsSync, readFileSync, readdirSync, statSync, rmSync } = require('node:fs');
+const path = require('node:path');
+const { setTimeout: sleep } = require('node:timers/promises');
+const root = path.resolve(__dirname, '..');
+const runId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function pruneRuns() {
+  const folder = path.join(root, 'artifacts', 'runs');
+  if (!existsSync(folder)) return;
+  const cutoff = Date.now() - 10 * 86400000;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !runId.test(entry.name)) continue;
+    const location = path.join(folder, entry.name);
+    const events = path.join(location, 'realtime', 'events.jsonl');
+    if (existsSync(events) && statSync(events).birthtimeMs <= cutoff) {
+      rmSync(location, { recursive: true, force: true });
+    }
+  }
+}
+
+function argumentsFor({ id, request }) {
+  const { environment, project, grep, workers, headless } = request;
+  if (!runId.test(id) ||
+      !['qa', 'uat', 'stage', 'prod'].includes(environment) ||
+      !['chromium', 'firefox', 'webkit', 'mobile-chrome', 'all'].includes(project) ||
+      !['@smoke', '@reference', '@negative', '@web'].includes(grep) ||
+      typeof headless !== 'boolean' || !Number.isInteger(workers) || workers < 1 || workers > 8) {
+    throw new Error('Unsupported job parameters');
+  }
+  const args = ['runner/run-tests.cjs', '--portal', '--execution-id=' + id, '--env=' + environment,
+    '--grep=' + grep, '--workers=' + workers, '--headless=' + headless];
+  if (project !== 'all') args.push('--project=' + project);
+  return args;
+}
+
+function results(file) {
+  if (!existsSync(file)) return [];
+  const tests = new Map();
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!line) continue;
+    let event;
+    try { event = JSON.parse(line); } catch { continue; } // incomplete last write
+    if (event.type !== 'TEST_FINISHED') continue;
+    const { title, projectName, status, durationMs, retry } = event;
+    tests.set(event.testId, { title, projectName, status, durationMs, retry });
+  }
+  return [...tests.values()];
+}
+
+async function execute(job, post) {
+  if (!runId.test(job.id)) throw new Error('Invalid job ID');
+  const folder = path.join(root, 'artifacts', 'runs', job.id);
+  const file = path.join(folder, 'realtime', 'events.jsonl');
+  const start = Date.now();
+  const update = status => post('update', {
+    id: job.id, lease: job.lease, status, tests: results(file), durationMs: Date.now() - start
+  });
+  let passed = false;
+  let pending;
+  let heartbeat;
+  try {
+    const args = argumentsFor(job);
+    const env = { ...process.env, TESTMATE_ARTIFACTS: folder, PORTAL_REPORTER_OUTPUT: file };
+    delete env.TESTMATE_RUNNER_TOKEN;
+    delete env.TESTMATE_OPERATOR_TOKEN;
+    console.log('Running', job.id);
+    const child = spawn(process.execPath, args, { cwd: root, stdio: 'inherit', env, shell: false });
+    heartbeat = setInterval(() => {
+      if (!pending) {
+        pending = update('RUNNING').catch(err => console.warn(err.message))
+          .finally(() => { pending = undefined; });
+      }
+    }, 12000);
+    const code = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', resolve);
+    });
+    passed = code === 0 && results(file).length > 0;
+  } catch (err) {
+    console.error(err.message);
+  } finally {
+    clearInterval(heartbeat);
+    await pending;
+  }
+  const status = passed ? 'PASSED' : 'FAILED';
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await update(status);
+      console.log(job.id, status);
+      return;
+    } catch (err) {
+      if (attempt >= 3 || err.status === 409) throw err;
+      await sleep(2000 * (attempt + 1));
+    }
+  }
+}
+
+async function main() {
+  const config = path.join(root, '.env.runner');
+  if (existsSync(config)) process.loadEnvFile(config);
+  const url = new URL(process.env.TESTMATE_URL || 'https://testmate-portal.vercel.app');
+  const token = process.env.TESTMATE_RUNNER_TOKEN;
+  if (!token || token.length < 32) throw new Error('Set TESTMATE_RUNNER_TOKEN in .env.runner');
+  if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
+    throw new Error('HTTPS is required');
+  }
+  async function post(action, body = {}) {
+    const response = await fetch(new URL('/api/runs/' + action, url), {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw Object.assign(new Error(action + ' returned ' + response.status), { status: response.status });
+    return response.json();
+  }
+  const once = process.argv.includes('--once');
+  let stopping = false;
+  process.on('SIGINT', () => { stopping = true; });
+  console.log('Polling', url.origin);
+  let nextCleanup = 0;
+  let idleSince = Date.now();
+  while (!stopping) {
+    try {
+      if (Date.now() >= nextCleanup) {
+        pruneRuns();
+        nextCleanup = Date.now() + 3600000;
+      }
+      const { job } = await post('claim');
+      if (job) {
+        await execute(job, post);
+        idleSince = Date.now();
+      }
+      else if (once) console.log('Queue empty');
+    } catch (err) {
+      if (once || [401, 403].includes(err.status)) throw err;
+      console.warn(err.message);
+      await sleep(15000);
+    }
+    if (once) return;
+    if (Date.now() - idleSince > 3600000) {
+      console.log('Stopping after one idle hour. Run npm run agent to resume.');
+      return;
+    }
+    if (!stopping) await sleep(20000);
+  }
+}
+
+if (require.main === module) main().catch(err => { console.error(err.message); process.exitCode = 1; });
+module.exports = { argumentsFor, results };

@@ -8,6 +8,7 @@
     "url": "git+https://github.com/avinashkandukuriK/playwright.git"
   },
   "scripts": {
+    "agent": "node runner/agent.cjs",
     "test": "playwright test --config playwright.config.ts",
     "test:cmd": "playwright test --config playwright.config.ts",
     "test:runner": "node runner/run-tests.cjs",
@@ -19,7 +20,7 @@
     "test:api": "playwright test --config playwright.config.ts --grep @api",
     "test:headed": "playwright test --config playwright.config.ts --headed",
     "report": "playwright show-report artifacts/playwright-report",
-    "check": "npm run typecheck && node --test runner/run-tests.test.cjs",
+    "check": "npm run typecheck && node --test runner/run-tests.test.cjs runner/agent.test.cjs",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [

@@ -31,3 +31,8 @@ The suite covers login, locked users and checkout across Chromium, Firefox, WebK
 - [Report contract](docs/report-contract.md) defines the JSON, JSONL, HTML and debugging artifacts under artifacts/.
 
 GitHub Actions runs type checks, runner tests and browser tests. Review reports before sharing them because screenshots and traces may include test data.
+
+
+## Portal integration
+
+Start the [local agent](runner/README.md#queue-agent) with npm run agent to pick up authenticated portal jobs. The test:portal command still runs a selected suite directly.
