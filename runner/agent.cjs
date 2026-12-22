@@ -57,13 +57,40 @@ function results(file) {
   return [...tests.values()];
 }
 
+function childEnv() {
+  const env = { ...process.env };
+  for (const key of ['TESTMATE_ADMIN_TOKEN','TESTMATE_RUNNER_TOKEN','TESTMATE_OPERATOR_TOKEN']) delete env[key];
+  return env;
+}
+
+function applyTargets(env, job) {
+  for (const [field, key] of [['url', 'BASE_URL'], ['api', 'API_BASE_URL']]) {
+    if (!job.targets?.[field]) continue;
+    const target = new URL(job.targets[field]);
+    const setting = 'TESTMATE_' + job.request.environment.toUpperCase() + '_' + key + '_ALLOWLIST';
+    const allowed = (env[setting] || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password ||
+        target.search || target.hash || !allowed.some(v => new URL(v).href === target.href)) {
+      throw Error('Target not approved in ' + setting);
+    }
+    env[key] = target.href;
+  }
+}
+
+async function discover() {
+  const {stdout} = await execFile(process.execPath, [
+    require.resolve('@playwright/test/cli'), 'test', '--list', '--reporter=./runner/discovery.cjs'
+  ], {cwd:root, env:childEnv(), timeout:60000, maxBuffer:4000000, windowsHide:true});
+  const line=stdout.split(/\r?\n/).find(s=>s.startsWith('TESTMATE_INVENTORY='));
+  if (!line) throw Error('Missing test inventory');
+  return JSON.parse(line.slice('TESTMATE_INVENTORY='.length));
+}
+
 async function generate(folder) {
   const output = path.join(folder, 'allure-single');
   const input = path.join(folder, 'allure-results');
   if (!readdirSync(input).some(f => f.endsWith('-result.json'))) throw Error('No Allure results');
-  const env = { ...process.env, NO_UPDATE_NOTIFIER: '1' };
-  delete env.TESTMATE_RUNNER_TOKEN;
-  delete env.TESTMATE_OPERATOR_TOKEN;
+  const env = { ...childEnv(), NO_UPDATE_NOTIFIER: '1' };
   await execFile(process.execPath, [path.join(root, 'node_modules/allure/cli.js'), 'awesome',
     '--single-file', '--output', output, input], { cwd: root, env, timeout: 120000, windowsHide: true });
   const html = path.join(output, 'index.html');
@@ -87,9 +114,8 @@ async function execute(job, post) {
   let heartbeat;
   try {
     const args = argumentsFor(job);
-    const env = { ...process.env, TESTMATE_ARTIFACTS: folder, PORTAL_REPORTER_OUTPUT: file };
-    delete env.TESTMATE_RUNNER_TOKEN;
-    delete env.TESTMATE_OPERATOR_TOKEN;
+    const env = { ...childEnv(), TESTMATE_ARTIFACTS: folder, PORTAL_REPORTER_OUTPUT: file };
+    applyTargets(env,job);
     console.log('Running', job.id);
     const child = spawn(process.execPath, args, { cwd: root, stdio: 'inherit', env, shell: false });
     heartbeat = setInterval(() => {
@@ -121,6 +147,7 @@ async function execute(job, post) {
     }
   }
   const ref = { id: job.id, lease: job.lease };
+  const publishing = setInterval(() => post('heartbeat').catch(() => {}), 20000);
   try {
     const html = await generate(folder);
     await post('publish', { ...ref, html });
@@ -128,6 +155,8 @@ async function execute(job, post) {
   } catch {
     console.warn('Allure report unavailable. Check local results, Node 24 and report size.');
     await post('publish', ref).catch(() => {});
+  } finally {
+    clearInterval(publishing);
   }
 }
 
@@ -140,7 +169,13 @@ async function main() {
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
     throw new Error('HTTPS is required');
   }
-  const agent = { name: (process.env.TESTMATE_RUNNER_NAME || os.hostname()).replace(/[^\w.-]/g, '-').slice(0,64), os: os.platform() };
+  const { chromium, firefox, webkit } = require('@playwright/test');
+  const projects = ['api'];
+  if (existsSync(chromium.executablePath())) projects.push('chromium', 'mobile-chrome');
+  if (existsSync(firefox.executablePath())) projects.push('firefox');
+  if (existsSync(webkit.executablePath())) projects.push('webkit');
+  const agent = { name: (process.env.TESTMATE_RUNNER_NAME || os.hostname()).replace(/[^\w.-]/g, '-').slice(0,64), os: os.platform(),
+    version:require('@playwright/test/package.json').version, projects, targets:true };
   async function post(action, body = {}) {
     const response = await fetch(new URL('/api/runs/' + action, url), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
@@ -155,6 +190,8 @@ async function main() {
   process.on('SIGINT', () => { stopping = true; });
   console.log('Polling', url.origin);
   let nextCleanup = 0;
+  let synchronized = -1;
+  let retryAfter = 0;
   let idleSince = Date.now();
   while (!stopping) {
     try {
@@ -162,12 +199,23 @@ async function main() {
         pruneRuns();
         nextCleanup = Date.now() + 3600000;
       }
-      const { job } = await post('claim');
+      const { job, sync } = await post('claim');
       if (job) {
         await execute(job, post);
         idleSince = Date.now();
       }
       else if (once) console.log('Queue empty');
+      if (typeof sync === 'number' && synchronized < sync && Date.now() >= retryAfter) {
+        try {
+          const cases = await discover();
+          await post('inventory', {kind:'inventory', cases, source:agent.name});
+          synchronized = sync;
+          console.log('Synchronized', cases.length, 'test cases');
+        } catch {
+          retryAfter = Date.now() + 120000;
+          console.warn('Test discovery failed. Check Playwright --list and portal connectivity.');
+        }
+      }
     } catch (err) {
       if (once || [401, 403].includes(err.status)) throw err;
       console.warn(err.message);
@@ -183,4 +231,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(err => { console.error(err.message); process.exitCode = 1; });
-module.exports = { argumentsFor, results, generate, execute };
+module.exports = { argumentsFor, results, generate, execute, discover, applyTargets };

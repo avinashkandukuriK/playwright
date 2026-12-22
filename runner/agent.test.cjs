@@ -3,10 +3,21 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { argumentsFor, results } = require('./agent.cjs');
+const { argumentsFor, results, applyTargets } = require('./agent.cjs');
 
 const id = require('node:crypto').randomUUID();
 const request = { environment: 'qa', project: 'all', grep: '@reference', workers: 2, headless: true };
+
+test('workspace URLs require exact approval for the requested profile and target type', () => {
+  const env = { TESTMATE_QA_BASE_URL_ALLOWLIST: 'https://qa.example.com' };
+  const job = { request, targets: { url: 'https://qa.example.com/' } };
+  assert.throws(() => applyTargets({}, job));
+  assert.throws(() => applyTargets(env, { ...job, request: { ...request, environment: 'dev' } }));
+  assert.throws(() => applyTargets(env, { ...job, targets: { api: job.targets.url } }));
+  assert.throws(() => applyTargets(env, { ...job, targets: { url: 'https://qa.example.com/other' } }));
+  applyTargets(env, job);
+  assert.equal(env.BASE_URL, 'https://qa.example.com/');
+});
 
 test('constructs runner arguments locally and ignores extra fields', () => {
   const args = argumentsFor({ id, request, command: 'ignored' });

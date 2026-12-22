@@ -73,6 +73,10 @@ The agent runs one job at a time. It builds arguments locally and never evaluate
 
 Set TESTMATE_RUNNER_NAME to a unique, non-sensitive label for each runner. By default the machine name is used. The portal receives that name and OS when the agent polls or posts progress.
 
+The agent also publishes its Playwright version, detected browser projects and a list-only inventory of tagged test names and projects on startup and when a sync is requested. Choose a stable runner name because pause/resume uses this name. A paused runner keeps polling and can finish its current job.
+
+Leave portal URLs blank to keep the existing local profile. For overrides, approve exact base URLs on each eligible runner in .env.runner. The names follow TESTMATE_<PROFILE>_BASE_URL_ALLOWLIST for browser targets and TESTMATE_<PROFILE>_API_BASE_URL_ALLOWLIST for API targets, with an uppercase profile of QA, DEV or STAGE. Use comma-separated URLs without credentials, query strings or fragments. For example, TESTMATE_QA_BASE_URL_ALLOWLIST=https://qa.example.com/ permits only that QA base URL. Restart the agent after editing the file. Keep credentials local and use separate machines for targets with different trust requirements.
+
 Results are under artifacts/runs/<job-id>/. After reporting the outcome the agent generates a single-file Allure report and sends it to the portal under the same run lease. Reports may include error messages, screenshots, logs and attachments. Use sanitized test data and keep secrets out of test names and evidence. Only use this agent with a trusted private portal. A report over 32 MiB before compression or 4,000,000 characters after gzip and base64 encoding stays local. Reporting errors do not change the outcome.
 
 The agent prunes generated run directories older than ten days at startup and hourly while running. A stopped agent cannot remove files until restarted. Manual reports are independent.
