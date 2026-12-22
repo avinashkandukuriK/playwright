@@ -1,6 +1,10 @@
 const { spawn } = require('node:child_process');
 const { existsSync, readFileSync, readdirSync, statSync, rmSync } = require('node:fs');
 const path = require('node:path');
+const { gzipSync } = require('node:zlib');
+const os = require('node:os');
+const { promisify } = require('node:util');
+const execFile = promisify(require('node:child_process').execFile);
 const { setTimeout: sleep } = require('node:timers/promises');
 const root = path.resolve(__dirname, '..');
 const runId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -45,9 +49,28 @@ function results(file) {
     try { event = JSON.parse(line); } catch { continue; } // incomplete last write
     if (event.type !== 'TEST_FINISHED') continue;
     const { title, projectName, status, durationMs, retry } = event;
-    tests.set(event.testId, { title, projectName, status, durationMs, retry });
+    const previous = tests.get(event.testId);
+    tests.set(event.testId, { title, projectName, status, durationMs, retry,
+      testId: event.testId, failureCategory: event.failureCategory,
+      flaky: status === 'PASSED' && !!previous && previous.status !== 'SKIPPED' });
   }
   return [...tests.values()];
+}
+
+async function generate(folder) {
+  const output = path.join(folder, 'allure-single');
+  const input = path.join(folder, 'allure-results');
+  if (!readdirSync(input).some(f => f.endsWith('-result.json'))) throw Error('No Allure results');
+  const env = { ...process.env, NO_UPDATE_NOTIFIER: '1' };
+  delete env.TESTMATE_RUNNER_TOKEN;
+  delete env.TESTMATE_OPERATOR_TOKEN;
+  await execFile(process.execPath, [path.join(root, 'node_modules/allure/cli.js'), 'awesome',
+    '--single-file', '--output', output, input], { cwd: root, env, timeout: 120000, windowsHide: true });
+  const html = path.join(output, 'index.html');
+  if (statSync(html).size > 32 * 1024 * 1024) throw Error('Report too large');
+  const data = gzipSync(readFileSync(html)).toString('base64');
+  if (data.length > 4000000) throw Error('Report exceeds the upload limit');
+  return data;
 }
 
 async function execute(job, post) {
@@ -56,7 +79,8 @@ async function execute(job, post) {
   const file = path.join(folder, 'realtime', 'events.jsonl');
   const start = Date.now();
   const update = status => post('update', {
-    id: job.id, lease: job.lease, status, tests: results(file), durationMs: Date.now() - start
+    id: job.id, lease: job.lease, status, tests: results(file), durationMs: Date.now() - start,
+    generating: status !== 'RUNNING'
   });
   let passed = false;
   let pending;
@@ -90,11 +114,20 @@ async function execute(job, post) {
     try {
       await update(status);
       console.log(job.id, status);
-      return;
+      break;
     } catch (err) {
       if (attempt >= 3 || err.status === 409) throw err;
       await sleep(2000 * (attempt + 1));
     }
+  }
+  const ref = { id: job.id, lease: job.lease };
+  try {
+    const html = await generate(folder);
+    await post('publish', { ...ref, html });
+    console.log('Published Allure report', job.id);
+  } catch {
+    console.warn('Allure report unavailable. Check local results, Node 24 and report size.');
+    await post('publish', ref).catch(() => {});
   }
 }
 
@@ -107,11 +140,12 @@ async function main() {
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
     throw new Error('HTTPS is required');
   }
+  const agent = { name: (process.env.TESTMATE_RUNNER_NAME || os.hostname()).replace(/[^\w.-]/g, '-').slice(0,64), os: os.platform() };
   async function post(action, body = {}) {
     const response = await fetch(new URL('/api/runs/' + action, url), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify({ ...body, agent })
     });
     if (!response.ok) throw Object.assign(new Error(action + ' returned ' + response.status), { status: response.status });
     return response.json();
@@ -149,4 +183,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(err => { console.error(err.message); process.exitCode = 1; });
-module.exports = { argumentsFor, results };
+module.exports = { argumentsFor, results, generate, execute };

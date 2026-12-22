@@ -31,5 +31,7 @@ test('only returns the last attempt and omits file paths and errors', t => {
   fs.writeFileSync(file, ['FAILED', 'PASSED'].map(status => JSON.stringify({ ...event, status })).join('\n') + '\n{');
   assert.equal(results(file).length, 1);
   assert.equal(results(file)[0].status, 'PASSED');
+  assert.equal(results(file)[0].testId, 't');
+  assert.equal(results(file)[0].flaky, true);
   assert.ok(!JSON.stringify(results(file)).includes('private'));
 });

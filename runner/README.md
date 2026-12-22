@@ -62,7 +62,7 @@ Unknown arguments are passed through to Playwright so developers can still use n
 
 ## Queue agent
 
-Use Node 22 or 24. Install the framework and browsers as described in the project README.
+Use Node 24. Install the framework and browsers as described in the project README.
 
 1. Set TESTMATE_RUNNER_TOKEN in .env.runner in the checkout root. Use the production runner secret or a local development secret of at least 32 characters. Never put the operator credential in this file.
 2. The default URL is https://testmate-portal.vercel.app. For a local portal add TESTMATE_URL=http://127.0.0.1:3000 to .env.runner.
@@ -71,4 +71,8 @@ Use Node 22 or 24. Install the framework and browsers as described in the projec
 
 The agent runs one job at a time. It builds arguments locally and never evaluates a supplied command. The selected environment file can override the default URL. Configure test URLs and credentials locally before running. Only use a trusted checkout and test targets.
 
-Results are under artifacts/runs/<job-id>/. The agent sends test titles, browser names, durations, retries and outcomes to the portal. Keep sensitive data out of test names. The agent prunes generated run directories older than ten days at startup and hourly while running. A stopped agent cannot remove files until restarted. Manual reports are independent.
+Set TESTMATE_RUNNER_NAME to a unique, non-sensitive label for each runner. By default the machine name is used. The portal receives that name and OS when the agent polls or posts progress.
+
+Results are under artifacts/runs/<job-id>/. After reporting the outcome the agent generates a single-file Allure report and sends it to the portal under the same run lease. Reports may include error messages, screenshots, logs and attachments. Use sanitized test data and keep secrets out of test names and evidence. Only use this agent with a trusted private portal. A report over 32 MiB before compression or 4,000,000 characters after gzip and base64 encoding stays local. Reporting errors do not change the outcome.
+
+The agent prunes generated run directories older than ten days at startup and hourly while running. A stopped agent cannot remove files until restarted. Manual reports are independent.
