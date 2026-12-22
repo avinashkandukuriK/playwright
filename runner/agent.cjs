@@ -165,6 +165,8 @@ async function main() {
   if (existsSync(config)) process.loadEnvFile(config);
   const url = new URL(process.env.TESTMATE_URL || 'https://testmate-portal.vercel.app');
   const token = process.env.TESTMATE_RUNNER_TOKEN;
+  const projectKey = process.env.TESTMATE_PROJECT_ID ?? 'main';
+  if (!/^[a-z][a-z0-9-]{1,23}$/.test(projectKey)) throw new Error('Invalid TESTMATE_PROJECT_ID');
   if (!token || token.length < 32) throw new Error('Set TESTMATE_RUNNER_TOKEN in .env.runner');
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
     throw new Error('HTTPS is required');
@@ -179,7 +181,7 @@ async function main() {
   async function post(action, body = {}) {
     const response = await fetch(new URL('/api/runs/' + action, url), {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'X-TestMate-Project': projectKey },
       body: JSON.stringify({ ...body, agent })
     });
     if (!response.ok) throw Object.assign(new Error(action + ' returned ' + response.status), { status: response.status });

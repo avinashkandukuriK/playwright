@@ -64,7 +64,7 @@ Unknown arguments are passed through to Playwright so developers can still use n
 
 Use Node 24. Install the framework and browsers as described in the project README.
 
-1. Set TESTMATE_RUNNER_TOKEN in .env.runner in the checkout root. Use the production runner secret or a local development secret of at least 32 characters. Never put the operator credential in this file.
+1. In Workspace admin → Projects → Runner setup, generate a credential for this checkout. Set TESTMATE_PROJECT_ID to the project key and TESTMATE_RUNNER_TOKEN to its credential in the private .env.runner file. The original project defaults to main and accepts its existing runner secret until rotated. Use separate checkouts for independent projects. Never share a credential across projects.
 2. The default URL is https://testmate-portal.vercel.app. For a local portal add TESTMATE_URL=http://127.0.0.1:3000 to .env.runner.
 3. Run npm run agent to poll for work, or npm run agent -- --once to check for one job. Stop with Ctrl+C. Polling stops after an idle hour to conserve free storage operations.
 4. Open the dashboard and connect with the separate operator token. Choose @smoke, @reference, @negative, @web, @ui, @regression or @api. Run labels are descriptive and each job has a separate unique ID.
@@ -72,6 +72,8 @@ Use Node 24. Install the framework and browsers as described in the project READ
 The agent runs one job at a time. It builds arguments locally and never evaluates a supplied command. The selected environment file can override the default URL. Configure test URLs and credentials locally before running. Only use a trusted checkout and test targets.
 
 Set TESTMATE_RUNNER_NAME to a unique, non-sensitive label for each runner. By default the machine name is used. The portal receives that name and OS when the agent polls or posts progress.
+
+Each agent sends its TestMate project key with discovery, job requests, progress, heartbeat and Allure uploads. The browser project selected by Playwright (for example chromium) is independent of this key. For new projects start the agent before submitting work so the portal can discover supported suites. The repository URL and branch recorded in the portal are descriptive. Always check out the intended revision yourself. Finish active jobs before rotating credentials and restart agents with their new private values.
 
 The agent also publishes its Playwright version, detected browser projects and a list-only inventory of tagged test names and projects on startup and when a sync is requested. Choose a stable runner name because pause/resume uses this name. A paused runner keeps polling and can finish its current job.
 
