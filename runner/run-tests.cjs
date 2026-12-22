@@ -2,7 +2,7 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 const booleanValues = new Set(['true', 'false']);
-const allowedEnvironments = new Set(['qa', 'uat', 'stage', 'prod']);
+const allowedEnvironments = new Set(['dev', 'qa', 'stage']);
 
 function printHelp() {
   console.log(`
@@ -12,7 +12,7 @@ Usage:
 Options:
   --portal                         Enable portal-compatible execution mode.
   --execution-id <id>              Set PORTAL_EXECUTION_ID.
-  --env <qa|uat|stage|prod>        Set TEST_ENV.
+  --env <dev|qa|stage>        Set TEST_ENV.
   --grep <tag-or-pattern>          Pass --grep to Playwright.
   --project <name>                 Pass --project to Playwright.
   --workers <number>               Set WORKERS and pass --workers.
@@ -105,7 +105,7 @@ function parseArgs(rawArgs) {
       const value = result.value.toLowerCase();
 
       if (!allowedEnvironments.has(value)) {
-        throw new Error('--env must be one of qa, uat, stage, prod');
+        throw new Error('--env must be one of dev, qa, stage');
       }
 
       options.env.TEST_ENV = value;

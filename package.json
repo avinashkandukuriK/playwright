@@ -2,7 +2,6 @@
   "name": "playwright-automation-enterprise",
   "version": "1.0.0",
   "description": "Generic enterprise-ready Playwright TypeScript framework with command-line and portal execution modes.",
-  "main": "index.js",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/avinashkandukuriK/playwright.git"
@@ -13,15 +12,31 @@
     "test:cmd": "playwright test --config playwright.config.ts",
     "test:runner": "node runner/run-tests.cjs",
     "test:portal": "node runner/run-tests.cjs --portal",
-    "test:reference": "playwright test --config playwright.config.ts tests/e2e/reference",
+    "test:reference": "playwright test --grep @reference",
     "test:smoke": "playwright test --config playwright.config.ts --grep @smoke",
     "test:regression": "playwright test --config playwright.config.ts --grep @regression",
     "test:web": "playwright test --config playwright.config.ts --grep @web",
-    "test:api": "playwright test --config playwright.config.ts --grep @api",
+    "test:api": "playwright test --project=api",
     "test:headed": "playwright test --config playwright.config.ts --headed",
-    "report": "playwright show-report artifacts/playwright-report",
+    "report": "playwright show-report reports/playwright-html",
     "check": "npm run typecheck && node --test runner/run-tests.test.cjs runner/agent.test.cjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:ui": "playwright test tests/ui",
+    "test:failed": "playwright test --last-failed",
+    "allure:generate": "node scripts/allure.cjs generate",
+    "allure:open": "node scripts/allure.cjs open",
+    "report:playwright": "playwright show-report reports/playwright-html",
+    "test:dev": "node runner/run-tests.cjs --env=dev",
+    "test:qa": "node runner/run-tests.cjs --env=qa",
+    "test:stage": "node runner/run-tests.cjs --env=stage",
+    "test:local": "playwright test --project=chromium --project=api --grep @local",
+    "test:framework": "playwright test --project=framework",
+    "test:e2e": "playwright test tests/e2e",
+    "test:debug": "playwright test --debug --project=chromium",
+    "report:allure": "npm run allure:generate && npm run allure:open",
+    "lint": "eslint src tests playwright.config.ts --max-warnings=0",
+    "format": "prettier --write src tests playwright.config.ts",
+    "format:check": "prettier --check src tests playwright.config.ts"
   },
   "keywords": [
     "playwright",
@@ -36,8 +51,17 @@
   },
   "homepage": "https://github.com/avinashkandukuriK/playwright#readme",
   "devDependencies": {
-    "@playwright/test": "^1.61.1",
+    "@playwright/test": "1.61.1",
     "@types/node": "^20.19.43",
-    "typescript": "^5.9.3"
+    "ajv": "^8.20.0",
+    "allure": "^3.34.1",
+    "allure-js-commons": "3.4.5",
+    "allure-playwright": "3.4.5",
+    "dotenv": "18.0.10",
+    "eslint": "9.39.5",
+    "prettier": "3.10.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "8.77.0",
+    "zod": "4.6.7"
   }
 }

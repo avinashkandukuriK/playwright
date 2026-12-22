@@ -18,7 +18,7 @@ Why this app:
 - it is publicly available
 - it is designed for test automation practice
 - it supports login, inventory, cart, checkout, and negative login scenarios
-- it works for command-line execution now and portal execution later
+- it works for command-line execution now and portal runner execution
 
 ## Run From Command Line
 
@@ -37,7 +37,7 @@ npm run test:cmd -- --grep=@reference
 Portal mode currently uses the runner to set `PORTAL_MODE=true`, pass execution parameters, and write reporter events to:
 
 ```text
-artifacts/realtime/events.jsonl
+reports/realtime/events.jsonl
 ```
 
 ```bash
@@ -63,11 +63,11 @@ TEST_PASSWORD=your-test-password
 Then create your own page objects under:
 
 ```text
-src/pages/your-app/
+src/pages/your-module/
 ```
 
 and specs under:
 
 ```text
-tests/e2e/your-app/
+tests/ui/your-module/
 ```

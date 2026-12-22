@@ -44,7 +44,7 @@ The runner validates known framework options, sets environment variables, and la
 
 - `--portal`
 - `--execution-id <id>`
-- `--env <qa|uat|stage|prod>`
+- `--env <dev|qa|stage>`
 - `--grep <tag-or-pattern>`
 - `--project <name>`
 - `--workers <number>`
@@ -67,8 +67,8 @@ Use Node 22 or 24. Install the framework and browsers as described in the projec
 1. Set TESTMATE_RUNNER_TOKEN in .env.runner in the checkout root. Use the production runner secret or a local development secret of at least 32 characters. Never put the operator credential in this file.
 2. The default URL is https://testmate-portal.vercel.app. For a local portal add TESTMATE_URL=http://127.0.0.1:3000 to .env.runner.
 3. Run npm run agent to poll for work, or npm run agent -- --once to check for one job. Stop with Ctrl+C. Polling stops after an idle hour to conserve free storage operations.
-4. Open the dashboard and connect with the separate operator token. Choose @smoke, @reference, @negative or @web. Run labels are descriptive and each job has a separate unique ID.
+4. Open the dashboard and connect with the separate operator token. Choose @smoke, @reference, @negative, @web, @ui, @regression or @api. Run labels are descriptive and each job has a separate unique ID.
 
-The agent runs one job at a time. It builds arguments locally and never evaluates a supplied command. Selectors and environment labels do not change the base URL. Configure test URLs and credentials locally before running. Only use a trusted checkout and test targets.
+The agent runs one job at a time. It builds arguments locally and never evaluates a supplied command. The selected environment file can override the default URL. Configure test URLs and credentials locally before running. Only use a trusted checkout and test targets.
 
 Results are under artifacts/runs/<job-id>/. The agent sends test titles, browser names, durations, retries and outcomes to the portal. Keep sensitive data out of test names. The agent prunes generated run directories older than ten days at startup and hourly while running. A stopped agent cannot remove files until restarted. Manual reports are independent.

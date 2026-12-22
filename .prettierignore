@@ -1,0 +1,5 @@
+reports
+artifacts
+node_modules
+playwright/.auth
+package-lock.json

@@ -22,12 +22,14 @@ function pruneRuns() {
 function argumentsFor({ id, request }) {
   const { environment, project, grep, workers, headless } = request;
   if (!runId.test(id) ||
-      !['qa', 'uat', 'stage', 'prod'].includes(environment) ||
-      !['chromium', 'firefox', 'webkit', 'mobile-chrome', 'all'].includes(project) ||
-      !['@smoke', '@reference', '@negative', '@web'].includes(grep) ||
+      !['dev', 'qa', 'stage'].includes(environment) ||
+      !['chromium', 'firefox', 'webkit', 'mobile-chrome', 'all', 'api'].includes(project) ||
+      !['@smoke', '@reference', '@negative', '@web', '@api', '@ui', '@regression'].includes(grep) ||
       typeof headless !== 'boolean' || !Number.isInteger(workers) || workers < 1 || workers > 8) {
     throw new Error('Unsupported job parameters');
   }
+  if (grep === '@api' && !['all', 'api'].includes(project)) throw new Error('Select the API project');
+  if (project === 'api' && ['@ui', '@web', '@reference'].includes(grep)) throw new Error('Select a UI project');
   const args = ['runner/run-tests.cjs', '--portal', '--execution-id=' + id, '--env=' + environment,
     '--grep=' + grep, '--workers=' + workers, '--headless=' + headless];
   if (project !== 'all') args.push('--project=' + project);

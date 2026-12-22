@@ -13,7 +13,7 @@ on:
         type: choice
         options:
           - qa
-          - uat
+          - dev
           - stage
       grep:
         description: Optional Playwright grep, such as @smoke or @api
@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
 
       - name: Install dependencies
@@ -61,9 +61,13 @@ jobs:
             npx playwright test --config playwright.config.ts
           fi
 
+      - name: Generate Allure report
+        if: always() && hashFiles('reports/allure-results/*-result.json') != ''
+        run: npm run allure:generate
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: playwright-artifacts-${{ github.run_id }}
-          path: artifacts/
-          retention-days: 30
+          path: reports/
+          retention-days: 10

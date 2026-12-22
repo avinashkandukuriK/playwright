@@ -14,6 +14,6 @@
     "forceConsistentCasingInFileNames": true,
     "noEmit": true
   },
-  "include": ["playwright.config.ts", "src/**/*.ts", "tests/**/*.ts"],
+  "include": ["playwright.config.ts", "src/**/*.ts", "tests/**/*.ts", "test-data/**/*.ts"],
   "exclude": ["node_modules", "artifacts", "allure-report", "allure-results"]
 }

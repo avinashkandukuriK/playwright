@@ -18,6 +18,12 @@ test('constructs runner arguments locally and ignores extra fields', () => {
   assert.throws(() => argumentsFor({ id: '../', request }));
 });
 
+test('isolates browser-free API jobs', () => {
+  const api = { ...request, project: 'api', grep: '@api' };
+  assert.ok(argumentsFor({ id, request: api }).includes('--project=api'));
+  assert.throws(() => argumentsFor({ id, request: { ...api, project: 'firefox' } }));
+});
+
 test('only returns the last attempt and omits file paths and errors', t => {
   const file = path.join(os.tmpdir(), id + '.jsonl');
   t.after(() => fs.unlinkSync(file));

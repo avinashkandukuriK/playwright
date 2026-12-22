@@ -1,6 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
+import type {
+  FullConfig,
+  FullResult,
+  Reporter,
+  Suite,
+  TestCase,
+  TestResult
+} from '@playwright/test/reporter';
 import { env } from '../config/env';
 import type { FailureCategory, PortalReporterEvent } from '../types/execution';
 
@@ -39,7 +46,7 @@ class PortalReporter implements Reporter {
       durationMs: result.duration,
       retry: result.retry,
       failureCategory: this.classifyFailure(result),
-      errorMessage: result.error?.message
+      errorMessage: result.error ? 'Test failed. Review the local report.' : undefined
     });
   }
 

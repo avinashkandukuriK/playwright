@@ -2,16 +2,18 @@
 
 This document defines the artifact-first contract between the Playwright framework and the TestMate portal.
 
-The portal should read what the framework already produces before introducing database or streaming requirements.
+Local runs generate reports/playwright-html/, reports/json/results.json, reports/junit/results.xml and reports/allure-results/. Use npm run allure:generate for reports/allure-report/. The agent writes the files below in artifacts/runs/<job-id>/ and sends only test summaries to the portal.
 
 ## Current Artifact Outputs
 
 | Artifact | Producer | Portal Use |
 | --- | --- | --- |
-| `artifacts/realtime/events.jsonl` | `src/reporters/portal-reporter.ts` | Live execution timeline, status, failure category, retry, duration |
-| `artifacts/results/results.json` | Playwright JSON reporter | Completed execution summary, browser matrix, suites, test counts |
-| `artifacts/playwright-report/` | Playwright HTML reporter | Full rich Playwright report link |
-| `artifacts/test-results/` | Playwright test output | Traces, screenshots, videos, error context, attachments |
+| `artifacts/runs/<job-id>/realtime/events.jsonl` | `src/reporters/portal-reporter.ts` | Live execution timeline, status, failure category, retry, duration |
+| `artifacts/runs/<job-id>/results/results.json` | Playwright JSON reporter | Completed execution summary, browser matrix, suites, test counts |
+| `artifacts/runs/<job-id>/playwright-report/` | Playwright HTML reporter | Full rich Playwright report link |
+| `artifacts/runs/<job-id>/test-results/` | Playwright test output | Traces, screenshots, videos, error context, attachments |
+| `artifacts/runs/<job-id>/allure-results/` | Allure Playwright | Local sanitized HTTP evidence |
+| `artifacts/runs/<job-id>/junit/results.xml` | JUnit reporter | Machine-readable test outcomes |
 
 ## Realtime Event Shape
 
@@ -71,10 +73,10 @@ Reports:
 
 Artifacts:
 
-- HTML report link from `artifacts/playwright-report/`
-- JSON result link from `artifacts/results/results.json`
-- Event stream link from `artifacts/realtime/events.jsonl`
-- Trace/screenshot/video links from `artifacts/test-results/`
+- HTML report link from `artifacts/runs/<job-id>/playwright-report/`
+- JSON result link from `artifacts/runs/<job-id>/results/results.json`
+- Event stream link from `artifacts/runs/<job-id>/realtime/events.jsonl`
+- Trace/screenshot/video links from `artifacts/runs/<job-id>/test-results/`
 
 ## Later Phases
 

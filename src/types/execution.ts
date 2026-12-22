@@ -1,4 +1,4 @@
-export type TestEnvironment = 'qa' | 'uat' | 'stage' | 'prod';
+export type TestEnvironment = 'dev' | 'qa' | 'stage';
 
 export type ExecutionStatus =
   | 'QUEUED'
@@ -19,12 +19,7 @@ export type FailureCategory =
   | 'UNKNOWN_FAILURE';
 
 export type PortalEventType =
-  | 'EXECUTION_STARTED'
-  | 'TEST_STARTED'
-  | 'TEST_FINISHED'
-  | 'EXECUTION_FINISHED'
-  | 'LOG'
-  | 'ARTIFACT_CREATED';
+  'EXECUTION_STARTED' | 'TEST_STARTED' | 'TEST_FINISHED' | 'EXECUTION_FINISHED' | 'LOG' | 'ARTIFACT_CREATED';
 
 export interface PortalReporterEvent {
   executionId: string;
