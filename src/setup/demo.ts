@@ -1,5 +1,40 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { json } from 'node:stream/consumers';
+import type { StagingRequest } from '../api/services/executions';
+
+// Follows the TestMate portal's /api/executions contract without contacting it.
+function stage(request: StagingRequest) {
+  const { executionId, environment, project, grep, workers, headless } = request;
+  if (!Number.isInteger(workers) || workers < 1 || workers > 8)
+    return { status: 400, body: { error: 'workers must be an integer between 1 and 8' } };
+  const args = [
+    'runner/run-tests.cjs',
+    '--portal',
+    '--execution-id=' + executionId,
+    '--env=' + environment,
+    '--grep=' + grep,
+    '--workers=' + workers,
+    '--headless=' + headless
+  ];
+  if (project !== 'all') args.push('--project=' + project);
+  return {
+    status: 202,
+    body: {
+      executionId,
+      status: 'STAGED',
+      receivedAt: new Date().toISOString(),
+      request,
+      runner: { command: 'node ' + args.join(' '), args, workingDirectory: '.' },
+      artifacts: {
+        events: 'artifacts/realtime/events.jsonl',
+        results: 'artifacts/results/results.json',
+        htmlReport: 'artifacts/playwright-report',
+        testResults: 'artifacts/test-results'
+      }
+    }
+  };
+}
 
 export async function startDemo() {
   const items = new Set<string>();
@@ -20,6 +55,16 @@ export async function startDemo() {
       return;
     }
     res.setHeader('content-type', 'application/json');
+    if (path === '/api/executions' && req.method === 'POST') {
+      json(req)
+        .then((body) => stage(body as StagingRequest))
+        .catch(() => ({ status: 400, body: { error: 'Invalid JSON' } }))
+        .then(({ status, body }) => {
+          res.statusCode = status;
+          res.end(JSON.stringify(body));
+        });
+      return;
+    }
     if (path === '/api/catalog') {
       res.end(JSON.stringify({ count: 2, status: 'ok' }));
       return;

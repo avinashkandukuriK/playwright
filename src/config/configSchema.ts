@@ -15,7 +15,7 @@ export const targets = z.enum(['dev', 'qa', 'stage']);
 const schema = z.object({
   TEST_ENV: targets.default('qa'),
   BASE_URL: endpoint.default('https://www.saucedemo.com'),
-  API_BASE_URL: endpoint.default('https://testmate-portal.vercel.app'),
+  API_BASE_URL: endpoint.optional(),
   TEST_USERNAME: z.string().trim().min(1).optional(),
   TEST_PASSWORD: z.string().min(1).optional(),
   HEADLESS: z.enum(['true', 'false']).default('true'),

@@ -66,10 +66,12 @@ Use Node 24. Install the framework and browsers as described in the project READ
 
 1. In Workspace admin → Projects → Runner setup, generate a credential for this checkout. Set TESTMATE_PROJECT_ID to the project key and TESTMATE_RUNNER_TOKEN to its credential in the private .env.runner file. The original project defaults to main and accepts its existing runner secret until rotated. Use separate checkouts for independent projects. Never share a credential across projects.
 2. The default URL is https://testmate-portal.vercel.app. For a local portal add TESTMATE_URL=http://127.0.0.1:3000 to .env.runner.
-3. Run npm run agent to poll for work, or npm run agent -- --once to check for one job. Stop with Ctrl+C. Polling stops after an idle hour to conserve free storage operations.
-4. Open the dashboard and connect with the separate operator token. Choose @smoke, @reference, @negative, @web, @ui, @regression or @api. Run labels are descriptive and each job has a separate unique ID.
+3. Run npm run agent to poll for work, or npm run agent -- --once to check for one job. Stop with Ctrl+C. The agent checks for work every 20 seconds. After five idle minutes it follows the portal's advice, which is once a minute when hosted, so a new job can wait up to a minute. Polling stops after an idle hour to conserve free storage operations.
+4. Sign in to the portal with your member account, open the project and select New execution. Choose @smoke, @reference, @negative, @web, @ui, @regression or @api. Run labels are descriptive and each job has a separate unique ID.
 
 The agent runs one job at a time. It builds arguments locally and never evaluates a supplied command. The selected environment file can override the default URL. Configure test URLs and credentials locally before running. Only use a trusted checkout and test targets.
+
+Tests never outlive the agent. Playwright, its workers and browsers are stopped when the agent is stopped, crashes or is closed, when the portal rejects the run's lease, and when the portal has been unreachable for two minutes. Stopping the agent with Ctrl+C reports the current job as failed without an Allure report. After a crash the portal marks the run interrupted within about two minutes. Manual runs through run-tests.cjs are unaffected.
 
 Set TESTMATE_RUNNER_NAME to a unique, non-sensitive label for each runner. By default the machine name is used. The portal receives that name and OS when the agent polls or posts progress.
 

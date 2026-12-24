@@ -19,7 +19,8 @@ const config = validateConfig({
 export const reportRoot = process.env.TESTMATE_ARTIFACTS || process.env.TESTMATE_REPORT_DIR || 'reports';
 export const env = {
   environment: config.TEST_ENV,
-  urls: { baseUrl: config.BASE_URL, apiBaseUrl: config.API_BASE_URL },
+  // Without a target, API tests use the local stand-in that global setup starts.
+  urls: { baseUrl: config.BASE_URL, apiBaseUrl: (config.API_BASE_URL ?? process.env.DEMO_URL)! },
   // SauceDemo publishes this practice account on the sign-in page.
   credentials: {
     username: config.TEST_USERNAME ?? 'standard_user',
