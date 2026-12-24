@@ -1,0 +1,107 @@
+# Started by the TestMate portal, one run at a time. The portal collects the results file and then deletes it.
+# Input values, logs and files are visible to everyone who can see this repository.
+name: TestMate run
+run-name: TestMate ${{ inputs.run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: TestMate run ID (a UUID)
+        required: true
+        type: string
+      environment:
+        description: Target environment
+        required: true
+        default: qa
+        type: choice
+        options: [qa, dev, stage]
+      project:
+        description: Browser or API
+        required: true
+        default: chromium
+        type: choice
+        options: [chromium, firefox, webkit, mobile-chrome, api, all]
+      grep:
+        description: Test suite tag
+        required: true
+        default: '@smoke'
+        type: choice
+        options: ['@smoke', '@reference', '@negative', '@web', '@ui', '@api', '@regression']
+      workers:
+        description: Parallel workers, 1 to 8
+        required: true
+        default: '2'
+        type: string
+      target_url:
+        description: Approved browser address, or empty for the default
+        required: false
+        type: string
+      target_api:
+        description: Approved API address, or empty for the default
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TESTMATE_RUN_ID: ${{ inputs.run_id }}
+      TESTMATE_ENVIRONMENT: ${{ inputs.environment }}
+      TESTMATE_PROJECT: ${{ inputs.project }}
+      TESTMATE_GREP: ${{ inputs.grep }}
+      TESTMATE_WORKERS: ${{ inputs.workers }}
+      TESTMATE_TARGET_URL: ${{ inputs.target_url }}
+      TESTMATE_TARGET_API: ${{ inputs.target_api }}
+      TESTMATE_QA_BASE_URL_ALLOWLIST: ${{ vars.TESTMATE_QA_BASE_URL_ALLOWLIST }}
+      TESTMATE_QA_API_BASE_URL_ALLOWLIST: ${{ vars.TESTMATE_QA_API_BASE_URL_ALLOWLIST }}
+      TESTMATE_DEV_BASE_URL_ALLOWLIST: ${{ vars.TESTMATE_DEV_BASE_URL_ALLOWLIST }}
+      TESTMATE_DEV_API_BASE_URL_ALLOWLIST: ${{ vars.TESTMATE_DEV_API_BASE_URL_ALLOWLIST }}
+      TESTMATE_STAGE_BASE_URL_ALLOWLIST: ${{ vars.TESTMATE_STAGE_BASE_URL_ALLOWLIST }}
+      TESTMATE_STAGE_API_BASE_URL_ALLOWLIST: ${{ vars.TESTMATE_STAGE_API_BASE_URL_ALLOWLIST }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the request
+        id: plan
+        run: node runner/github-run.cjs plan
+
+      - name: Install the browser
+        if: steps.plan.outputs.browsers != ''
+        env:
+          BROWSERS: ${{ steps.plan.outputs.browsers }}
+        run: npx playwright install --with-deps $BROWSERS
+
+      - name: Run tests
+        env:
+          BASE_URL: ${{ vars.BASE_URL }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+          RETRIES: 1
+        run: node runner/github-run.cjs run
+
+      - name: Save the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testmate-${{ inputs.run_id }}
+          path: artifacts/github/
+          if-no-files-found: ignore
+          retention-days: 3
