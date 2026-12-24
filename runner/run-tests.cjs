@@ -1,4 +1,4 @@
-const { spawnSync } = require('node:child_process');
+const { execFileSync, spawn, spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 const booleanValues = new Set(['true', 'false']);
@@ -204,6 +204,59 @@ function parseArgs(rawArgs) {
   return options;
 }
 
+// Playwright starts browsers in their own process groups, so follow parent IDs.
+function descendants(pid) {
+  let rows;
+  try {
+    rows = execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' })
+      .trim().split('\n').map(line => line.trim().split(/\s+/).map(Number));
+  } catch {
+    return [];
+  }
+  const found = [pid];
+  for (const parent of found) {
+    for (const [child, owner] of rows) if (owner === parent && !found.includes(child)) found.push(child);
+  }
+  return found.slice(1);
+}
+
+function kill(pid, signal) {
+  try { process.kill(pid, signal); } catch { /* already gone */ }
+}
+
+// The agent holds the other end of an IPC channel. It closes when the agent
+// cancels the run and also when the agent dies, so tests never outlive it.
+function supervise(args, options) {
+  const windows = process.platform === 'win32';
+  const child = spawn(process.execPath, args, { ...options, detached: !windows, windowsHide: true });
+  let family;
+  const finish = () => {
+    for (const pid of new Set([...family, ...descendants(child.pid)])) kill(pid, 'SIGKILL');
+    kill(-child.pid, 'SIGKILL');
+  };
+  const stop = () => {
+    if (family) return;
+    family = [];
+    console.warn('Stopping tests');
+    if (windows) {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      return;
+    }
+    family = descendants(child.pid);
+    // Let Playwright close its browsers before forcing the rest to end.
+    kill(-child.pid, 'SIGINT');
+    setTimeout(finish, 5000);
+  };
+  child.once('error', error => { console.error(error); process.exit(1); });
+  child.once('exit', code => {
+    if (family && !windows) finish();
+    process.exit(family ? 1 : code ?? 1);
+  });
+  process.once('disconnect', stop);
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) process.on(signal, stop);
+  if (!process.connected) stop();
+}
+
 function run() {
   let options;
 
@@ -221,14 +274,20 @@ function run() {
 
   const playwrightCli = path.resolve(__dirname, '..', 'node_modules', 'playwright', 'cli.js');
   const args = [playwrightCli, 'test', '--config', options.config, ...options.playwrightArgs];
-  const result = spawnSync(process.execPath, args, {
+  const { TESTMATE_SUPERVISED: supervised, ...inherited } = process.env;
+  const settings = {
     cwd: path.resolve(__dirname, '..'),
     env: {
-      ...process.env,
+      ...inherited,
       ...options.env
     },
     stdio: 'inherit'
-  });
+  };
+  if (supervised === '1') {
+    supervise(args, settings);
+    return;
+  }
+  const result = spawnSync(process.execPath, args, settings);
 
   if (result.error) {
     console.error(result.error);

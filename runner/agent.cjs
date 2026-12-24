@@ -77,22 +77,22 @@ function applyTargets(env, job) {
   }
 }
 
-async function discover() {
+async function discover(signal) {
   const {stdout} = await execFile(process.execPath, [
     require.resolve('@playwright/test/cli'), 'test', '--list', '--reporter=./runner/discovery.cjs'
-  ], {cwd:root, env:childEnv(), timeout:60000, maxBuffer:4000000, windowsHide:true});
+  ], {cwd:root, env:childEnv(), signal, timeout:60000, maxBuffer:4000000, windowsHide:true});
   const line=stdout.split(/\r?\n/).find(s=>s.startsWith('TESTMATE_INVENTORY='));
   if (!line) throw Error('Missing test inventory');
   return JSON.parse(line.slice('TESTMATE_INVENTORY='.length));
 }
 
-async function generate(folder) {
+async function generate(folder, signal) {
   const output = path.join(folder, 'allure-single');
   const input = path.join(folder, 'allure-results');
   if (!readdirSync(input).some(f => f.endsWith('-result.json'))) throw Error('No Allure results');
   const env = { ...childEnv(), NO_UPDATE_NOTIFIER: '1' };
   await execFile(process.execPath, [path.join(root, 'node_modules/allure/cli.js'), 'awesome',
-    '--single-file', '--output', output, input], { cwd: root, env, timeout: 120000, windowsHide: true });
+    '--single-file', '--output', output, input], { cwd: root, env, signal, timeout: 120000, windowsHide: true });
   const html = path.join(output, 'index.html');
   if (statSync(html).size > 32 * 1024 * 1024) throw Error('Report too large');
   const data = gzipSync(readFileSync(html)).toString('base64');
@@ -100,40 +100,68 @@ async function generate(folder) {
   return data;
 }
 
-async function execute(job, post) {
+// Check often after recent work, then follow the portal's advice while idle.
+function idleDelay(idleFor, advised) {
+  if (idleFor < 300000 || !Number.isFinite(advised)) return 20000;
+  return Math.min(60000, Math.max(20000, advised));
+}
+
+// Runs the tests until they finish, the agent shuts down, or the portal stops
+// tracking the run. A portal marks a run interrupted after two silent minutes.
+async function runTests(args, env, update, { signal, every = 12000, patience = 120000 } = {}) {
+  if (signal?.aborted) return { code: 1, lost: false };
+  const child = spawn(process.execPath, args, { cwd: root, shell: false,
+    stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...env, TESTMATE_SUPERVISED: '1' } });
+  const stop = () => { if (child.connected) child.disconnect(); };
+  signal?.addEventListener('abort', stop, { once: true });
+  let lost = false;
+  let pending;
+  let accepted = Date.now();
+  const heartbeat = setInterval(() => {
+    if (pending || lost) return;
+    const sent = Date.now();
+    pending = update().then(() => { accepted = sent; }, err => {
+      console.warn(err.message);
+      if (err.status !== 409 && Date.now() - accepted < patience) return;
+      lost = true;
+      console.warn('The portal no longer tracks this run.');
+      stop();
+    }).finally(() => { pending = undefined; });
+  }, every);
+  try {
+    const code = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      // Disconnecting the channel here suppresses the close event, so wait for exit.
+      child.once('exit', resolve);
+    });
+    return { code, get lost() { return lost; } };
+  } finally {
+    clearInterval(heartbeat);
+    signal?.removeEventListener('abort', stop);
+    await pending;
+  }
+}
+
+async function execute(job, post, signal) {
   if (!runId.test(job.id)) throw new Error('Invalid job ID');
   const folder = path.join(root, 'artifacts', 'runs', job.id);
   const file = path.join(folder, 'realtime', 'events.jsonl');
   const start = Date.now();
   const update = status => post('update', {
     id: job.id, lease: job.lease, status, tests: results(file), durationMs: Date.now() - start,
-    generating: status !== 'RUNNING'
+    generating: status !== 'RUNNING' && !signal?.aborted
   });
   let passed = false;
-  let pending;
-  let heartbeat;
   try {
     const args = argumentsFor(job);
     const env = { ...childEnv(), TESTMATE_ARTIFACTS: folder, PORTAL_REPORTER_OUTPUT: file };
     applyTargets(env,job);
     console.log('Running', job.id);
-    const child = spawn(process.execPath, args, { cwd: root, stdio: 'inherit', env, shell: false });
-    heartbeat = setInterval(() => {
-      if (!pending) {
-        pending = update('RUNNING').catch(err => console.warn(err.message))
-          .finally(() => { pending = undefined; });
-      }
-    }, 12000);
-    const code = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', resolve);
-    });
-    passed = code === 0 && results(file).length > 0;
+    const outcome = await runTests(args, env, () => update('RUNNING'), { signal });
+    if (outcome.lost) return;
+    passed = outcome.code === 0 && results(file).length > 0;
   } catch (err) {
     console.error(err.message);
-  } finally {
-    clearInterval(heartbeat);
-    await pending;
   }
   const status = passed ? 'PASSED' : 'FAILED';
   for (let attempt = 0; ; attempt++) {
@@ -142,14 +170,15 @@ async function execute(job, post) {
       console.log(job.id, status);
       break;
     } catch (err) {
-      if (attempt >= 3 || err.status === 409) throw err;
+      if (attempt >= 3 || err.status === 409 || signal?.aborted) throw err;
       await sleep(2000 * (attempt + 1));
     }
   }
+  if (signal?.aborted) return;
   const ref = { id: job.id, lease: job.lease };
   const publishing = setInterval(() => post('heartbeat').catch(() => {}), 20000);
   try {
-    const html = await generate(folder);
+    const html = await generate(folder, signal);
     await post('publish', { ...ref, html });
     console.log('Published Allure report', job.id);
   } catch {
@@ -188,28 +217,37 @@ async function main() {
     return response.json();
   }
   const once = process.argv.includes('--once');
-  let stopping = false;
-  process.on('SIGINT', () => { stopping = true; });
+  const shutdown = new AbortController();
+  const { signal } = shutdown;
+  for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK']) {
+    process.on(name, () => {
+      if (!signal.aborted) console.log('Stopping the agent');
+      shutdown.abort();
+    });
+  }
+  const pause = ms => sleep(ms, undefined, { signal }).catch(() => {});
   console.log('Polling', url.origin);
   let nextCleanup = 0;
   let synchronized = -1;
   let retryAfter = 0;
   let idleSince = Date.now();
-  while (!stopping) {
+  let advised;
+  while (!signal.aborted) {
     try {
       if (Date.now() >= nextCleanup) {
         pruneRuns();
         nextCleanup = Date.now() + 3600000;
       }
-      const { job, sync } = await post('claim');
+      const { job, sync, idleWait } = await post('claim');
+      advised = idleWait;
       if (job) {
-        await execute(job, post);
+        await execute(job, post, signal);
         idleSince = Date.now();
       }
       else if (once) console.log('Queue empty');
-      if (typeof sync === 'number' && synchronized < sync && Date.now() >= retryAfter) {
+      if (typeof sync === 'number' && synchronized < sync && Date.now() >= retryAfter && !signal.aborted) {
         try {
-          const cases = await discover();
+          const cases = await discover(signal);
           await post('inventory', {kind:'inventory', cases, source:agent.name});
           synchronized = sync;
           console.log('Synchronized', cases.length, 'test cases');
@@ -221,16 +259,16 @@ async function main() {
     } catch (err) {
       if (once || [401, 403].includes(err.status)) throw err;
       console.warn(err.message);
-      await sleep(15000);
+      await pause(15000);
     }
     if (once) return;
     if (Date.now() - idleSince > 3600000) {
       console.log('Stopping after one idle hour. Run npm run agent to resume.');
       return;
     }
-    if (!stopping) await sleep(20000);
+    await pause(idleDelay(Date.now() - idleSince, advised));
   }
 }
 
 if (require.main === module) main().catch(err => { console.error(err.message); process.exitCode = 1; });
-module.exports = { argumentsFor, results, generate, execute, discover, applyTargets };
+module.exports = { argumentsFor, results, generate, execute, discover, applyTargets, idleDelay, runTests };

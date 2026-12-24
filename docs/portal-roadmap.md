@@ -1,5 +1,7 @@
 # Portal Roadmap
 
+> Historical plan. Phases 2 and 3 now exist in the runner agent and the TestMate portal, except for live events and cancellation. See the [runner guide](../runner/README.md) for current behaviour.
+
 ## Phase 1: Enterprise Framework
 
 Goal: make the Playwright code clean, stable, typed, and remotely executable.

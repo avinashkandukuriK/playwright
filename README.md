@@ -13,7 +13,7 @@ Use Node 24 and npm. Run these commands from the framework directory.
 
 The local command uses an ephemeral HTTP server on 127.0.0.1, two API cases and one Chromium case. No application or portal account is needed. Global setup starts the server and returns the teardown callback. The callback closes the server and checks that no test records remain.
 
-For the full matrix install the remaining browsers with `npx playwright install` and run `npm test`. This includes the public SauceDemo reference site and TestMate staging API. The staging endpoint validates a payload without creating a job. The framework does not connect to a database.
+For the full matrix install the remaining browsers with `npx playwright install` and run `npm test`. This includes the public SauceDemo reference site. API tests use the local server, which follows the TestMate portal's command preview contract. Set API_BASE_URL to run them against a real API. The framework does not connect to a database.
 
 ## Commands
 
@@ -44,7 +44,7 @@ Examples for individual modules
 
 QA is the existing default. The selected configuration loads from environments/.env.dev, .env.qa or .env.stage. Copy [the example](environments/.env.example) for local overrides. Process settings override the environment file, then the legacy .env file, then public demo defaults. An environment name alone does not provision an app or change its URL.
 
-Set BASE_URL and API_BASE_URL separately. Provide TEST_USERNAME and TEST_PASSWORD privately for a custom UI target. The public demo login, locked-user case, selectors and API schema are examples. Adapt them for your own system before pointing the tests at it. Keep credentials out of source code and command arguments. Generated reports, sessions and environment files are ignored.
+Set BASE_URL and API_BASE_URL separately. An empty API_BASE_URL uses the local server and never contacts a live portal. Provide TEST_USERNAME and TEST_PASSWORD privately for a custom UI target. The public demo login, locked-user case, selectors and API schema are examples. Adapt them for your own system before pointing the tests at it. Keep credentials out of source code and command arguments. Generated reports, sessions and environment files are ignored.
 
 ## Design
 
@@ -58,7 +58,7 @@ Test IDs are sample identifiers until a manual test case catalog is supplied. No
 
 ## Reports and privacy
 
-Local output goes to reports/. Allure HTML is generated separately from the raw results. Node 24 is recommended. On older Node versions the Allure wrapper can fetch Node 24 through npm. Use a dedicated TESTMATE_REPORT_DIR for concurrent CLI sessions. Queued runs have an independent artifacts/runs/<job-id> directory. Run `npm run allure:generate -- <job-id>` to build a queued report locally.
+Local output goes to reports/. Allure HTML is generated separately from the raw results. The project is pinned to Node 24 in .nvmrc and package.json. On older Node versions the Allure wrapper can fetch Node 24 through npm. Use a dedicated TESTMATE_REPORT_DIR for concurrent CLI sessions. Queued runs have an independent artifacts/runs/<job-id> directory. Run `npm run allure:generate -- <job-id>` to build a queued report locally.
 
 The evidence sanitizer applies to custom HTTP attachments. Playwright traces, screenshots, video, native assertion messages and test titles can still include sensitive information. Use synthetic accounts and set TRACE_MODE, VIDEO_MODE and SCREENSHOT_MODE to off for sensitive environments. Never publish raw reports without reviewing them.
 

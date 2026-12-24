@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -50,6 +50,9 @@ jobs:
 
       - name: Validate framework and runner
         run: npm run check
+
+      - name: Lint and formatting
+        run: npm run lint && npm run format:check
 
       - name: Run Playwright tests
         env:
@@ -71,3 +74,20 @@ jobs:
           name: playwright-artifacts-${{ github.run_id }}
           path: reports/
           retention-days: 10
+
+  windows-runner:
+    timeout-minutes: 15
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate framework and runner
+        run: npm run check
