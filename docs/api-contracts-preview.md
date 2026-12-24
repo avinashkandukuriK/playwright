@@ -1,6 +1,6 @@
 # API Contracts Preview
 
-These contracts are not yet implemented as a portal API. They define the shape we should keep stable while building the runner and portal.
+These are early sketches and do not describe the running portal. The implemented endpoints are listed in the [portal README](https://github.com/avinashkandukuriK/TestMate-Enterprise#http-contract).
 
 ## Create Execution
 
