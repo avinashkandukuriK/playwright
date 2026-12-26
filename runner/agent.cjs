@@ -1,5 +1,5 @@
 const { spawn } = require('node:child_process');
-const { existsSync, readFileSync, readdirSync, statSync, rmSync } = require('node:fs');
+const { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, rmSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const { gzipSync } = require('node:zlib');
 const os = require('node:os');
@@ -86,17 +86,93 @@ async function discover(signal) {
   return JSON.parse(line.slice('TESTMATE_INVENTORY='.length));
 }
 
-async function generate(folder, signal) {
-  const output = path.join(folder, 'allure-single');
-  const input = path.join(folder, 'allure-results');
-  if (!readdirSync(input).some(f => f.endsWith('-result.json'))) throw Error('No Allure results');
+// Attachments left out of a report that is too large to send, in this order.
+const heavy = [
+  ['videos', a => /^video\//.test(a.type)],
+  ['traces', a => a.type === 'application/vnd.allure.playwright-trace' || /\.zip$/.test(a.source)],
+  ['screenshots', a => /^image\//.test(a.type)],
+  ['other attachments', () => true]
+];
+
+// Copies the Allure results without some attachments. The originals stay complete.
+function lighten(input, output, kinds) {
+  rmSync(output, { recursive: true, force: true });
+  mkdirSync(output, { recursive: true });
+  const dropped = new Set();
+  const names = new Set();
+  const strip = node => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node.attachments)) {
+      node.attachments = node.attachments.filter(a => {
+        const kind = kinds.find(([, matches]) => matches(a));
+        if (!kind) return true;
+        dropped.add(a.source);
+        names.add(kind[0]);
+        return false;
+      });
+    }
+    Object.values(node).forEach(strip);
+    return node;
+  };
+  const files = readdirSync(input, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name);
+  const records = files.filter(f => /-(result|container|globals)\.json$/.test(f));
+  for (const file of records) {
+    let record;
+    try {
+      record = JSON.parse(readFileSync(path.join(input, file), 'utf8'));
+    } catch {
+      continue; // An interrupted test can leave half a file, which Allure cannot read either.
+    }
+    writeFileSync(path.join(output, file), JSON.stringify(strip(record)));
+  }
+  for (const file of files) {
+    if (!records.includes(file) && !dropped.has(file)) copyFileSync(path.join(input, file), path.join(output, file));
+  }
+  appendFileSync(path.join(output, 'environment.properties'),
+    `\nleftOutToSaveSpace=${[...names].join(', ')}\n`);
+  return { total: dropped.size, names: [...names].join(', ') };
+}
+
+// Builds the single-file report. Returns undefined when it is too large to send.
+async function build(input, output, signal) {
   const env = { ...childEnv(), NO_UPDATE_NOTIFIER: '1' };
   await execFile(process.execPath, [path.join(root, 'node_modules/allure/cli.js'), 'awesome',
     '--single-file', '--output', output, input], { cwd: root, env, signal, timeout: 120000, windowsHide: true });
   const html = path.join(output, 'index.html');
-  if (statSync(html).size > 32 * 1024 * 1024) throw Error('Report too large');
+  if (!existsSync(html)) throw Error('Allure could not write the report');
+  if (statSync(html).size > 32 * 1024 * 1024) return;
   const data = gzipSync(readFileSync(html)).toString('base64');
-  if (data.length > 4000000) throw Error('Report exceeds the upload limit');
+  return data.length > 4000000 ? undefined : data;
+}
+
+async function generate(folder, signal) {
+  const output = path.join(folder, 'allure-single');
+  const input = path.join(folder, 'allure-results');
+  const light = path.join(folder, 'allure-light');
+  if (!readdirSync(input).some(f => f.endsWith('-result.json'))) throw Error('No Allure results');
+  // Very large attachments can also make Allure itself fail, so a failed build is tried again with fewer.
+  let failure;
+  const attempt = source => {
+    rmSync(output, { recursive: true, force: true });
+    return build(source, output, signal).catch(err => {
+      if (signal?.aborted) throw err;
+      failure = err;
+    });
+  };
+  let data = await attempt(input);
+  let removed = 0;
+  try {
+    for (let count = 1; !data && count <= heavy.length; count++) {
+      const { total, names } = lighten(input, light, heavy.slice(0, count));
+      if (total === removed) continue;
+      removed = total;
+      data = await attempt(light);
+      if (data) console.log('Allure report was too large. Left out:', names);
+    }
+  } finally {
+    rmSync(light, { recursive: true, force: true });
+  }
+  if (!data) throw failure || Error('Report exceeds the upload limit');
   return data;
 }
 

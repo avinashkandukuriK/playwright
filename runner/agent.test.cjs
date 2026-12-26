@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { argumentsFor, results, applyTargets } = require('./agent.cjs');
+const { gunzipSync } = require('node:zlib');
+const { argumentsFor, results, applyTargets, generate } = require('./agent.cjs');
 
 const id = require('node:crypto').randomUUID();
 const request = { environment: 'qa', project: 'all', grep: '@reference', workers: 2, headless: true };
@@ -45,4 +46,79 @@ test('only returns the last attempt and omits file paths and errors', t => {
   assert.equal(results(file)[0].testId, 't');
   assert.equal(results(file)[0].flaky, true);
   assert.ok(!JSON.stringify(results(file)).includes('private'));
+});
+
+test('a report that is too large leaves out only as many attachments as needed', { timeout: 120000 }, async t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'testmate-report-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const input = path.join(folder, 'allure-results');
+  fs.mkdirSync(input);
+  // Random data does not compress, so its size decides whether the report fits.
+  const add = (source, bytes) => fs.writeFileSync(path.join(input, source), require('node:crypto').randomBytes(bytes));
+  add('video.webm', 2500000);
+  // A test that was stopped halfway can leave an incomplete file.
+  fs.writeFileSync(path.join(input, 'half-result.json'), '{"uuid":"half","na');
+  add('trace.zip', 1500000);
+  add('screen.png', 20000);
+  const attachments = [
+    { name: 'video', type: 'video/webm', source: 'video.webm' },
+    { name: 'trace', type: 'application/vnd.allure.playwright-trace', source: 'trace.zip' },
+    { name: 'screenshot', type: 'image/png', source: 'screen.png' }
+  ];
+  const result = { uuid: id, name: 'Large failure', status: 'failed', stage: 'finished', start: 1, stop: 2, labels: [],
+    statusDetails: { message: 'Reason for the failure' }, steps: [{ name: 'step', status: 'failed', attachments }] };
+  const file = path.join(input, id + '-result.json');
+  fs.writeFileSync(file, JSON.stringify(result));
+  const report = async () => {
+    const data = await generate(folder);
+    assert.ok(data.length <= 4000000);
+    const html = gunzipSync(Buffer.from(data, 'base64')).toString();
+    // The single file holds each report file as a name and its base64 content.
+    const files = [...html.matchAll(/\bd\("([^"]+)","([A-Za-z0-9+/=]*)"\)/g)];
+    return {
+      names: files.map(([, name]) => path.extname(name)).filter(name => name !== '.json').sort(),
+      text: files.filter(([, name]) => name.endsWith('.json')).map(([, , body]) => Buffer.from(body, 'base64')).join('\n')
+    };
+  };
+  const withoutVideo = await report();
+  assert.deepEqual(withoutVideo.names, ['.png', '.zip']);
+  assert.ok(withoutVideo.text.includes('Reason for the failure'));
+  assert.ok(withoutVideo.text.includes('leftOutToSaveSpace'));
+  add('trace.zip', 5000000);
+  const withoutTrace = await report();
+  assert.deepEqual(withoutTrace.names, ['.png']);
+  assert.ok(withoutTrace.text.includes('Reason for the failure'));
+  add('screen.png', 5000000);
+  result.steps[0].attachments.push({ name: 'log', type: 'text/plain', source: 'log.txt' });
+  add('log.txt', 5000000);
+  fs.writeFileSync(file, JSON.stringify(result));
+  const bare = await report();
+  assert.deepEqual(bare.names, []);
+  assert.ok(bare.text.includes('Reason for the failure'));
+  assert.ok(bare.text.includes('videos, traces, screenshots, other attachments'));
+  // The complete results stay on this machine.
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), result);
+  assert.ok(fs.existsSync(path.join(input, 'video.webm')));
+  assert.ok(!fs.existsSync(path.join(folder, 'allure-light')));
+  add('video.webm', 20000);
+  add('trace.zip', 20000);
+  add('screen.png', 20000);
+  add('log.txt', 200);
+  const complete = await report();
+  assert.deepEqual(complete.names, ['.png', '.txt', '.webm', '.zip']);
+  assert.ok(!complete.text.includes('leftOutToSaveSpace'));
+});
+
+test('a report that Allure cannot build because of its size is built without the large files', { timeout: 60000 }, async t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'testmate-report-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const input = path.join(folder, 'allure-results');
+  fs.mkdirSync(input);
+  // Its base64 text is longer than the longest string Node allows.
+  fs.closeSync(fs.openSync(path.join(input, 'video.webm'), 'w'));
+  fs.truncateSync(path.join(input, 'video.webm'), 420000000);
+  fs.writeFileSync(path.join(input, id + '-result.json'), JSON.stringify({ uuid: id, name: 'Huge video', status: 'failed',
+    stage: 'finished', start: 1, stop: 2, labels: [], steps: [],
+    attachments: [{ name: 'video', type: 'video/webm', source: 'video.webm' }] }));
+  assert.ok((await generate(folder)).length <= 4000000);
 });

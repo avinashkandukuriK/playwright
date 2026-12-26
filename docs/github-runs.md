@@ -24,6 +24,7 @@ GitHub cannot reach a portal on a private PC, so the portal does all the asking.
 
 - A run stops after 30 minutes. The results file is kept for three days at most.
 - GitHub keeps logs for 90 days unless **Settings → Actions → General → Artifact and log retention** is changed. Set it to 10 days.
+- A report that is too large for TestMate leaves out videos, then traces, then screenshots, then all other attachments. The report's environment section names what was left out. The complete files are not kept after a GitHub run.
 - While this repository is public, anyone signed in to GitHub can open the input values, logs and reports. Make it private before testing a real application.
 - The browser is always hidden. Use a local runner to watch it, or to test an application on a private network.
 
