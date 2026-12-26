@@ -90,7 +90,8 @@ async function discover(signal) {
 const heavy = [
   ['videos', a => /^video\//.test(a.type)],
   ['traces', a => a.type === 'application/vnd.allure.playwright-trace' || /\.zip$/.test(a.source)],
-  ['screenshots', a => /^image\//.test(a.type)]
+  ['screenshots', a => /^image\//.test(a.type)],
+  ['other attachments', () => true]
 ];
 
 // Copies the Allure results without some attachments. The originals stay complete.

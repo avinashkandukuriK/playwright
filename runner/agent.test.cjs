@@ -86,13 +86,22 @@ test('a report that is too large leaves out only as many attachments as needed',
   const withoutTrace = await report();
   assert.deepEqual(withoutTrace.names, ['.png']);
   assert.ok(withoutTrace.text.includes('Reason for the failure'));
+  add('screen.png', 5000000);
+  result.steps[0].attachments.push({ name: 'log', type: 'text/plain', source: 'log.txt' });
+  add('log.txt', 5000000);
+  fs.writeFileSync(file, JSON.stringify(result));
+  const bare = await report();
+  assert.deepEqual(bare.names, []);
+  assert.ok(bare.text.includes('Reason for the failure'));
   // The complete results stay on this machine.
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), result);
   assert.ok(fs.existsSync(path.join(input, 'video.webm')));
   assert.ok(!fs.existsSync(path.join(folder, 'allure-light')));
   add('video.webm', 20000);
   add('trace.zip', 20000);
+  add('screen.png', 20000);
+  add('log.txt', 200);
   const complete = await report();
-  assert.deepEqual(complete.names, ['.png', '.webm', '.zip']);
+  assert.deepEqual(complete.names, ['.png', '.txt', '.webm', '.zip']);
   assert.ok(!complete.text.includes('leftOutToSaveSpace'));
 });
