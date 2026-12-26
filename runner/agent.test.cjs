@@ -56,6 +56,8 @@ test('a report that is too large leaves out only as many attachments as needed',
   // Random data does not compress, so its size decides whether the report fits.
   const add = (source, bytes) => fs.writeFileSync(path.join(input, source), require('node:crypto').randomBytes(bytes));
   add('video.webm', 2500000);
+  // A test that was stopped halfway can leave an incomplete file.
+  fs.writeFileSync(path.join(input, 'half-result.json'), '{"uuid":"half","na');
   add('trace.zip', 1500000);
   add('screen.png', 20000);
   const attachments = [
@@ -93,6 +95,7 @@ test('a report that is too large leaves out only as many attachments as needed',
   const bare = await report();
   assert.deepEqual(bare.names, []);
   assert.ok(bare.text.includes('Reason for the failure'));
+  assert.ok(bare.text.includes('videos, traces, screenshots, other attachments'));
   // The complete results stay on this machine.
   assert.deepEqual(JSON.parse(fs.readFileSync(file)), result);
   assert.ok(fs.existsSync(path.join(input, 'video.webm')));
@@ -104,4 +107,18 @@ test('a report that is too large leaves out only as many attachments as needed',
   const complete = await report();
   assert.deepEqual(complete.names, ['.png', '.txt', '.webm', '.zip']);
   assert.ok(!complete.text.includes('leftOutToSaveSpace'));
+});
+
+test('a report that Allure cannot build because of its size is built without the large files', { timeout: 60000 }, async t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'testmate-report-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const input = path.join(folder, 'allure-results');
+  fs.mkdirSync(input);
+  // Its base64 text is longer than the longest string Node allows.
+  fs.closeSync(fs.openSync(path.join(input, 'video.webm'), 'w'));
+  fs.truncateSync(path.join(input, 'video.webm'), 420000000);
+  fs.writeFileSync(path.join(input, id + '-result.json'), JSON.stringify({ uuid: id, name: 'Huge video', status: 'failed',
+    stage: 'finished', start: 1, stop: 2, labels: [], steps: [],
+    attachments: [{ name: 'video', type: 'video/webm', source: 'video.webm' }] }));
+  assert.ok((await generate(folder)).length <= 4000000);
 });
