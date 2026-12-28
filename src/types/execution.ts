@@ -35,4 +35,5 @@ export interface PortalReporterEvent {
   retry?: number;
   failureCategory?: FailureCategory;
   errorMessage?: string;
+  failedStep?: string;
 }

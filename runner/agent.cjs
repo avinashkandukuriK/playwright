@@ -40,6 +40,9 @@ function argumentsFor({ id, request }) {
   return args;
 }
 
+// Reasons for failures may use this much of an update, which the portal limits to 3 MB.
+const reasonBudget = 1500000;
+
 function results(file) {
   if (!existsSync(file)) return [];
   const tests = new Map();
@@ -48,13 +51,18 @@ function results(file) {
     let event;
     try { event = JSON.parse(line); } catch { continue; } // incomplete last write
     if (event.type !== 'TEST_FINISHED') continue;
-    const { title, projectName, status, durationMs, retry } = event;
+    const { title, projectName, status, durationMs, retry, errorMessage, failedStep } = event;
     const previous = tests.get(event.testId);
     tests.set(event.testId, { title, projectName, status, durationMs, retry,
-      testId: event.testId, failureCategory: event.failureCategory,
+      testId: event.testId, failureCategory: event.failureCategory, error: errorMessage, step: failedStep,
       flaky: status === 'PASSED' && !!previous && previous.status !== 'SKIPPED' });
   }
-  return [...tests.values()];
+  let used = 0;
+  return [...tests.values()].map(({ error, step, ...test }) => {
+    if (!error && !step) return test;
+    used += Buffer.byteLength(JSON.stringify([error, step]));
+    return used > reasonBudget ? test : { ...test, error, step };
+  });
 }
 
 function childEnv() {

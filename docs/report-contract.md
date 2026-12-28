@@ -36,7 +36,10 @@ Common optional fields:
 - `durationMs`
 - `retry`
 - `failureCategory`
-- `errorMessage`
+- `errorMessage`: why the test failed, at most 1,000 characters
+- `failedStep`: the step that failed, at most 200 characters
+
+`src/reporting/ErrorSummary.ts` cleans both before they are written. It removes the configured sign-in details, values of secret settings, passwords and tokens, email addresses, long numbers, address parameters and local folder names. Other private values can remain, such as a name in an expected text, so use made-up test data. The agent sends both to the portal as `error` and `step`.
 
 ## Event Types
 
