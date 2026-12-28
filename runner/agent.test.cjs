@@ -36,16 +36,34 @@ test('isolates browser-free API jobs', () => {
   assert.throws(() => argumentsFor({ id, request: { ...api, project: 'firefox' } }));
 });
 
-test('only returns the last attempt and omits file paths and errors', t => {
+test('only returns the last attempt and omits file paths', t => {
   const file = path.join(os.tmpdir(), id + '.jsonl');
   t.after(() => fs.unlinkSync(file));
-  const event = { type: 'TEST_FINISHED', testId: 't', title: 'Login', errorMessage: 'private', file: 'private' };
+  const event = { type: 'TEST_FINISHED', testId: 't', title: 'Login', file: 'private' };
   fs.writeFileSync(file, ['FAILED', 'PASSED'].map(status => JSON.stringify({ ...event, status })).join('\n') + '\n{');
   assert.equal(results(file).length, 1);
   assert.equal(results(file)[0].status, 'PASSED');
   assert.equal(results(file)[0].testId, 't');
   assert.equal(results(file)[0].flaky, true);
   assert.ok(!JSON.stringify(results(file)).includes('private'));
+});
+
+test('sends why a test failed, within the size that the portal accepts', t => {
+  const file = path.join(os.tmpdir(), id + '-reasons.jsonl');
+  t.after(() => fs.unlinkSync(file));
+  const line = (testId, status, extra) => JSON.stringify({ type: 'TEST_FINISHED', testId, title: 'Login', status, ...extra });
+  const reason = { errorMessage: 'Expected: 200', failedStep: 'Sign in' };
+  fs.writeFileSync(file, [line('a', 'FAILED', reason), line('b', 'FAILED', reason), line('b', 'PASSED'), line('c', 'FAILED')].join('\n'));
+  const [failed, flaky, unknown] = results(file);
+  assert.equal(failed.error, 'Expected: 200');
+  assert.equal(failed.step, 'Sign in');
+  for (const other of [flaky, unknown]) assert.ok(!('error' in other) && !('step' in other));
+  const long = { errorMessage: '"'.repeat(1000), failedStep: 'Sign in' };
+  fs.writeFileSync(file, Array.from({ length: 2000 }, (_, i) => line('t' + i, 'FAILED', long)).join('\n'));
+  const many = results(file);
+  assert.equal(many.length, 2000);
+  assert.ok(many[0].error && !many.at(-1).error);
+  assert.ok(Buffer.byteLength(JSON.stringify(many)) < 3000000);
 });
 
 test('a report that is too large leaves out only as many attachments as needed', { timeout: 120000 }, async t => {

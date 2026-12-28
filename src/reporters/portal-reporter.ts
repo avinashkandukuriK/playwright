@@ -9,11 +9,13 @@ import type {
   TestResult
 } from '@playwright/test/reporter';
 import { env } from '../config/env';
+import { errorSummary, failedStep, knownSecrets } from '../reporting/ErrorSummary';
 import type { FailureCategory, PortalReporterEvent } from '../types/execution';
 
 class PortalReporter implements Reporter {
   private sequence = 0;
   private outputFile = path.resolve(process.cwd(), env.artifacts.portalEventsFile);
+  private secrets = knownSecrets([env.credentials.username, env.credentials.password]);
 
   onBegin(_config: FullConfig, suite: Suite): void {
     this.ensureOutputFolder();
@@ -36,6 +38,7 @@ class PortalReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult): void {
+    const failed = !['passed', 'skipped'].includes(result.status);
     this.publish({
       type: 'TEST_FINISHED',
       testId: test.id,
@@ -46,7 +49,8 @@ class PortalReporter implements Reporter {
       durationMs: result.duration,
       retry: result.retry,
       failureCategory: this.classifyFailure(result),
-      errorMessage: result.error ? 'Test failed. Review the local report.' : undefined
+      errorMessage: failed ? errorSummary(result, this.secrets) : undefined,
+      failedStep: failed ? failedStep(result.steps, this.secrets) : undefined
     });
   }
 
